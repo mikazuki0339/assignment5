@@ -21,7 +21,7 @@
 
 ```html
 <!-- 首页 / 关于区块中引用 -->
-<img src="images/avatar.svg" alt="陈一凡的个人头像" width="160" height="160" />
+<img src="images/avatar.png" alt="陈一凡的个人头像" width="160" height="160" />
 ```
 
 ```css
@@ -37,7 +37,7 @@
 
 | 用途 | 相对路径 | 尺寸建议 | 说明 |
 | --- | --- | --- | --- |
-| 头像（当前） | `images/avatar.svg` | 512 × 512 | 手绘线稿 + 纸胶带 + 印章，矢量不失真 |
+| 头像（当前） | `images/avatar.png` | 512 × 512 | 手绘线稿 + 纸胶带 + 印章，矢量不失真 |
 | 真实照片（可替换） | `images/avatar.jpg` | 600 × 600，≤200KB | 替换后请同步修改 `src` |
 | 关于页配图 | `images/about.jpg` | 1200 × 800 | 可选，拍立得比例 4:3 |
 
