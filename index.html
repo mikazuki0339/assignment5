@@ -1328,8 +1328,13 @@
     box(0.7, 0.7, 1.34, 0xF8F7F2, -1.3, 0.35, 0, { parent: g });
     for (var i = 0; i < 3; i++){
       var y = 0.14 + i * 0.2;
-      box(0.6, 0.155, 0.02, 0xFDFCF8, -1.3, y, 0.68, { parent: g, cast: false });
-      box(0.19, 0.018, 0.026, 0xCFCCC2, -1.3, y + 0.05, 0.695, { parent: g, cast: false });
+      if (i === 1){
+        /* 中间抽屉 = 2027贺卡抽屉（可拉开） */
+        buildGreetingDrawer(g, y);
+      } else {
+        box(0.6, 0.155, 0.02, 0xFDFCF8, -1.3, y, 0.68, { parent: g, cast: false });
+        box(0.19, 0.018, 0.026, 0xCFCCC2, -1.3, y + 0.05, 0.695, { parent: g, cast: false });
+      }
     }
 
     /* 右侧与中间桌腿 */
@@ -1339,6 +1344,106 @@
 
     /* 桌下横撑 */
     box(2.02, 0.03, 0.03, 0xEFEDE6, 0.62, 0.2, 0.62, { parent: g, cast: false });
+  }
+
+  /* ==========================================================
+     06b. 2027贺卡抽屉（可拉开） + 贺卡
+     ========================================================== */
+  var DRAWER = { open: false, t: 0, tTarget: 0, slide: 0 };
+
+  function makeGreetingTexture(){
+    var c = document.createElement('canvas');
+    c.width = 512; c.height = 360;
+    var ctx = c.getContext('2d');
+    if (!ctx) return null;
+    /* 奶油底 + 红金点缀 */
+    ctx.fillStyle = '#FBF6EC';
+    ctx.fillRect(0, 0, 512, 360);
+    ctx.fillStyle = '#B5483A';
+    ctx.fillRect(0, 0, 512, 18);
+    ctx.fillRect(0, 342, 512, 18);
+    ctx.strokeStyle = '#C9A24B';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 30, 476, 300);
+    /* 2027 */
+    ctx.fillStyle = '#3A3630';
+    ctx.font = 'bold 92px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('2027', 256, 130);
+    /* Happy New Year */
+    ctx.fillStyle = '#B5483A';
+    ctx.font = 'italic 34px Georgia, serif';
+    ctx.fillText('Happy New Year', 256, 210);
+    ctx.fillStyle = '#8A8478';
+    ctx.font = '20px Georgia, serif';
+    ctx.fillText('· 我的新年贺卡 ·', 256, 265);
+    var tex = new THREE.CanvasTexture(c);
+    if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  function buildGreetingDrawer(parent, y){
+    /* 抽屉组：面板 + 拉手 + 内盒（不含贺卡，贺卡独立注册） */
+    var dr = group(-1.3, y, 0, parent);
+
+    /* 抽屉面板（稍宽一点，便于 hover/点击） */
+    var panel = box(0.62, 0.16, 0.024, 0xFDFCF8, 0, 0, 0.68, { parent: dr, cast: false });
+    /* 拉手：红金点缀，与普通抽屉区分 */
+    box(0.2, 0.02, 0.03, 0xC9A24B, 0, 0.05, 0.697, { parent: dr, cast: false });
+
+    /* 抽屉内盒 */
+    var tray = box(0.56, 0.1, 0.95, 0xF3EFE6, 0, -0.06, 0.18, { parent: dr, cast: false });
+
+    /* 记录引用给动画 */
+    DRAWER.panel = panel;
+    DRAWER.tray = tray;
+    DRAWER.group = dr;
+
+    registerProp(dr, {
+      label: '抽屉', sub: '拉开抽屉 · 2027贺卡',
+      action: 'drawer', radius: 0.3
+    });
+
+    /* —— 贺卡（独立注册，抽屉打开后才可点击） —— */
+    var cardTex = makeGreetingTexture();
+    var cardGroup = group(-1.3, y, 0.18);
+    /* 纸卡底 */
+    box(0.42, 0.008, 0.3, 0xFFFBF2, 0, 0.055, 0, { parent: cardGroup, cast: false });
+    /* 卡面贴图 */
+    if (cardTex){
+      var face = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.4, 0.28),
+        new THREE.MeshStandardMaterial({ map: cardTex, roughness: .85, metalness: 0 })
+      );
+      face.rotation.x = -Math.PI / 2;
+      face.position.set(0, 0.06, 0);
+      cardGroup.add(face);
+    }
+    cardGroup.visible = false; /* 抽屉关上时隐藏 */
+    DRAWER.card = cardGroup;
+    scene.add(cardGroup);
+
+    registerProp(cardGroup, {
+      label: '2027贺卡', sub: '点击进入 · 制作我的2027贺卡',
+      action: 'greeting', radius: 0.25
+    });
+  }
+
+  function toggleDrawer(){
+    DRAWER.open = !DRAWER.open;
+    DRAWER.tTarget = DRAWER.open ? 1 : 0;
+    if (DRAWER.open) toast('拉开抽屉 · 点击贺卡进入 2027');
+    else toast('抽屉已合上');
+  }
+
+  function openGreeting(){
+    /* 点击贺卡：新窗口打开 assignment6 贺卡页 */
+    /* 写法 A（推荐）：新窗口打开，保留 3D 场景 */
+    window.open(greetingCardUrl, '_blank', 'noopener');
+    /* 写法 B（当前页跳转）：
+       window.location.href = greetingCardUrl; */
   }
 
   /* ==========================================================
@@ -2949,6 +3054,11 @@
   var BGM_TITLE = '正在播放 · 我的BGM'; /* ← 改成你的歌名 */
   var NETEASE_URL = 'https://music.163.com/'; /* ← 请替换为我的网易云个人主页 */
 
+  /* ↓↓↓ 2027新年贺卡跳转地址；assignment6 若部署在同仓库则用相对路径 */
+  var greetingCardUrl = './assignment6/index.html';
+  /* 如果你的 assignment6 是独立仓库，可改为：
+     var greetingCardUrl = 'https://mikazuki0339.github.io/Assignment6/'; */
+
   var playerEl = document.getElementById('player');
   var bgm = document.getElementById('bgm-player');
   var music = { playing: false, failed: false, srcSet: false };
@@ -3284,6 +3394,11 @@
         case 'photo': cycleFramePhoto(); return; /* 点击相框 = 循环切换照片 */
         case 'music': toggleMusic(); return;
         case 'cat': cycleCatMood(); return;
+        case 'drawer': toggleDrawer(); return;
+        case 'greeting':
+          if (DRAWER.open && DRAWER.t > 0.85) openGreeting(); /* 抽屉打开且动画完成才允许点 */
+          else toast('先拉开抽屉，再点击贺卡');
+          return;
         default: break;
       }
     }
@@ -3343,6 +3458,18 @@
     if (frameFade < frameFadeTarget){
       frameFade = Math.min(frameFadeTarget, frameFade + dt * 3.3); /* ≈300ms 到 1 */
       paintFrame();
+    }
+
+    /* 贺卡抽屉滑出：t 0→1，约 400ms */
+    if (Math.abs(DRAWER.tTarget - DRAWER.t) > 0.001){
+      DRAWER.t += (DRAWER.tTarget - DRAWER.t) * 0.14; /* 缓动 */
+      DRAWER.slide = DRAWER.t * 0.3; /* 沿 z 方向滑出 0.3 单位 */
+      if (DRAWER.group) DRAWER.group.position.z = DRAWER.slide;
+      if (DRAWER.card){
+        DRAWER.card.position.z = 0.18 + DRAWER.slide;
+        DRAWER.card.position.y = 0.34 + Math.sin(DRAWER.t * Math.PI) * 0.02; /* 微微上浮 */
+        DRAWER.card.visible = DRAWER.t > 0.15; /* 动画中途再显示贺卡 */
+      }
     }
 
     for (var i = 0; i < interactives.length; i++){
