@@ -543,6 +543,13 @@
   .pl-meta{min-width:0;display:flex;flex-direction:column;gap:1px}
   .pl-meta b{font-size:11.5px;font-weight:600;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pl-meta span{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:#B0AC9F}
+  /* 播放时：歌曲名高亮 + 小音乐图标（唱片）轻微动效 */
+  body.music-on .pl-meta span{color:#8F8A7D}
+  body.music-on .pl-meta b{color:#2C2A25}
+  body.music-on .pl-disc{filter:saturate(1.05)}
+  /* 音频加载失败：歌名变橘红，不卡死页面 */
+  body.pl-error .pl-title-wrap, body.pl-error #plTitle{color:#C96F4F}
+  body.pl-error .pl-meta span{color:#C96F4F}
   .pl-btn{
     flex:0 0 auto;width:28px;height:28px;border-radius:50%;
     display:grid;place-items:center;
@@ -737,19 +744,22 @@
   <p class="pop-note">也可以直接点墙上的百叶窗、桌上的台灯。夜晚开灯，桌面会有一团暖光。</p>
 </div>
 
-<!-- 迷你播放条 -->
+<!-- 全局背景音乐：真实 <audio>，切换视角/拖动/弹窗均不中断；首次播放由用户点击触发 -->
+<audio id="bgm-player" loop preload="none"></audio>
+
+<!-- 迷你播放条（真实音频） -->
 <div class="player" id="player" aria-hidden="true">
   <div class="pl-disc" aria-hidden="true"></div>
   <div class="pl-meta">
-    <b id="plTitle">夜晚练习曲 · Demo</b>
-    <span>WEB AUDIO SYNTH</span>
+    <b id="plTitle">正在播放 · 我的BGM</b>
+    <span id="plSub">点击耳机/MP3 播放</span>
   </div>
   <button class="pl-btn" id="plToggle" type="button" aria-label="播放或暂停">
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>
   </button>
   <div class="pl-bar" id="plBar" role="slider" aria-label="播放进度" tabindex="0"><i id="plFill"></i></div>
   <span class="pl-time" id="plTime">0:00</span>
-  <a class="pl-link" id="plNetease" href="https://music.163.com/" target="_blank" rel="noopener">网易云 ↗</a>
+  <a class="pl-link" id="plNetease" href="https://music.163.com/" target="_blank" rel="noopener">打开我的网易云音乐 ↗</a>
   <button class="pl-btn" id="plClose" type="button" aria-label="收起播放条">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
   </button>
@@ -1681,7 +1691,7 @@
     face.add(photo);
 
     registerProp(g, {
-      label: '相框', sub: '点击管理照片 · 存在本机浏览器',
+      label: '相框', sub: '点击切换照片 · 1/3 2/3 3/3',
       action: 'photo', radius: 0.2
     });
 
@@ -1734,7 +1744,7 @@
     g.add(bud2);
 
     registerProp(g, {
-      label: 'MP3 · 白色耳机', sub: '点击播放 / 暂停合成环境音',
+      label: 'MP3 · 白色耳机', sub: '点击播放 / 暂停我的BGM',
       action: 'music', radius: 0.2
     });
   }
@@ -2664,30 +2674,43 @@
   }
 
   /* ==========================================================
-     10.4 相框照片（localStorage）
+     10.4 相框照片（默认三张本地图 + localStorage 用户照片）
      ========================================================== */
+  /* 默认三张本地照片：放在 ./images/frame/，可自行替换 */
+  var defaultFramePhotos = [
+    './images/frame/frame01.jpg',
+    './images/frame/frame02.jpg',
+    './images/frame/frame03.jpg'
+  ];
   var PHOTO_KEY = 'cyf.frame.photos.v1';
-  var photos = [];
+  var photos = [];        /* 当前相框实际显示的列表（默认三张 + 用户追加） */
+  var userPhotos = [];    /* localStorage 里用户自己传的照片 */
   var photoIndex = 0;
   var frameCanvas = null;
   var frameTex = null;
   var frameImg = null;
+  var frameFade = 1;      /* 切换淡入淡出 0~1 */
+  var frameFadeTarget = 1;
 
   function loadPhotos(){
     try {
       var raw = window.localStorage.getItem(PHOTO_KEY);
       var arr = raw ? JSON.parse(raw) : [];
-      photos = Array.isArray(arr) ? arr.filter(function(s){ return typeof s === 'string'; }) : [];
+      userPhotos = Array.isArray(arr) ? arr.filter(function(s){ return typeof s === 'string'; }) : [];
     } catch (err){
-      photos = [];
+      userPhotos = [];
     }
-    if (photos.length > 3) photos = photos.slice(-3);
+    if (userPhotos.length > 3) userPhotos = userPhotos.slice(-3);
+    /* 默认三张永远在最前；用户照片追加在后；总数最多 6 */
+    photos = defaultFramePhotos.concat(userPhotos);
+    if (photos.length > 6) photos = photos.slice(0, 3).concat(photos.slice(-3));
     photoIndex = 0;
   }
 
   function savePhotos(){
     try {
-      window.localStorage.setItem(PHOTO_KEY, JSON.stringify(photos));
+      /* 只把用户追加的照片写进 localStorage，默认三张不动 */
+      window.localStorage.setItem(PHOTO_KEY, JSON.stringify(userPhotos));
       return true;
     } catch (err){
       toast('本地存储空间不足，删掉一张再试试');
@@ -2722,10 +2745,16 @@
 
     var iw = frameImg.width || 1;
     var ih = frameImg.height || 1;
+    /* cover 裁剪：保持比例，不拉伸 */
     var scale = Math.max(W / iw, H / ih);
     var dw = iw * scale;
     var dh = ih * scale;
+
+    /* 淡入淡出：frameFade 从 0 升到 1，约 300ms */
+    var alpha = Math.max(0, Math.min(1, frameFade));
+    ctx.globalAlpha = alpha;
     ctx.drawImage(frameImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.globalAlpha = 1;
 
     var g = ctx.createLinearGradient(0, H * 0.6, 0, H);
     g.addColorStop(0, 'rgba(30,28,24,0)');
@@ -2746,6 +2775,10 @@
     }
     photoIndex = ((i % photos.length) + photos.length) % photos.length;
     var src = photos[photoIndex];
+    /* 切换瞬间先淡出，再加载新图淡入 */
+    frameFade = 0;
+    frameFadeTarget = 1;
+    paintFrame();
     var img = new Image();
     img.onload = function(){
       if (photos[photoIndex] !== src) return;
@@ -2760,7 +2793,13 @@
     };
     img.src = src;
     renderPhotoUI();
-    if (!silent) toast('相框已切换 · 第 ' + (photoIndex + 1) + ' / ' + photos.length + ' 张');
+    if (!silent) toast('相框 · ' + (photoIndex + 1) + ' / ' + photos.length);
+  }
+
+  /* 点击相框：在所有照片间循环切换（1→2→3→…→1） */
+  function cycleFramePhoto(){
+    if (!photos.length) return;
+    setActivePhoto(photoIndex + 1, false);
   }
 
   function renderPhotoUI(){
@@ -2811,12 +2850,14 @@
       toast('没有可用的图片文件');
       return;
     }
-    photos = photos.concat(added);
-    if (photos.length > 3) photos = photos.slice(-3);
+    /* 用户照片追加到默认三张之后 */
+    userPhotos = userPhotos.concat(added);
+    if (userPhotos.length > 3) userPhotos = userPhotos.slice(-3);
+    photos = defaultFramePhotos.concat(userPhotos);
     photoIndex = photos.length - 1;
     if (savePhotos() === false) return;
     setActivePhoto(photoIndex, true);
-    toast('已放入相框 · 共 ' + photos.length + ' 张');
+    toast('已放入相框 · 共 ' + photos.length + ' 张（含默认 ' + defaultFramePhotos.length + ' 张）');
   }
 
   (function bindPhotos(){
@@ -2869,11 +2910,18 @@
     var del = document.getElementById('photoDel');
     if (del) del.addEventListener('click', function(){
       if (!photos.length){ toast('相框里还没有照片'); return; }
-      photos.splice(photoIndex, 1);
+      /* 默认三张（index 0..2）不允许删除，只允许删用户追加的 */
+      if (photoIndex < defaultFramePhotos.length){
+        toast('这是默认照片，要删请先在本机上传新照片');
+        return;
+      }
+      var userIdx = photoIndex - defaultFramePhotos.length;
+      userPhotos.splice(userIdx, 1);
+      photos = defaultFramePhotos.concat(userPhotos);
       if (photoIndex >= photos.length) photoIndex = Math.max(0, photos.length - 1);
       savePhotos();
       setActivePhoto(photoIndex, true);
-      toast(photos.length ? '已删除 · 还剩 ' + photos.length + ' 张' : '相框已清空');
+      toast('已删除用户照片 · 默认 ' + defaultFramePhotos.length + ' 张仍在');
     });
 
     var prev = document.getElementById('photoPrev');
@@ -2890,90 +2938,29 @@
   })();
 
   /* ==========================================================
-     10.5 迷你音乐播放条（Web Audio 合成 + 网易云外链）
+     10.5 迷你音乐播放条（真实 <audio> 播放 + 网易云外链）
+     全局 audio：切换视角 / 拖动 / 打开弹窗都不会中断
      ========================================================== */
-  var NETEASE_URL = 'https://music.163.com/'; /* ← 换成你的网易云主页 */
+  /* ↓↓↓ 只有这一首 BGM；歌名可在下方 bgmTitle 自行修改 */
+  var BGM_SRC = 'https://music.163.com/song/media/outer/url?id=487527978.mp3';
+  var BGM_TITLE = '正在播放 · 我的BGM'; /* ← 改成你的歌名 */
+  var NETEASE_URL = 'https://music.163.com/'; /* ← 请替换为我的网易云个人主页 */
+
   var playerEl = document.getElementById('player');
-  var music = {
-    ctx: null, master: null, playing: false,
-    elapsed: 0, duration: 206, beat: 0, nextTime: 0, timer: 0
-  };
-  var SCALE = [0, 3, 5, 7, 10, 12, 15, 17];
-
-  if (playerEl){
-    document.getElementById('plNetease').setAttribute('href', NETEASE_URL);
-  }
-
-  function audioCtx(){
-    if (music.ctx) return music.ctx;
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    music.ctx = new AC();
-    music.master = music.ctx.createGain();
-    music.master.gain.value = 0.0001;
-    music.master.connect(music.ctx.destination);
-    return music.ctx;
-  }
-
-  function noteFreq(semi){ return 261.63 * Math.pow(2, semi / 12); }
-
-  function pluck(t, semi, vol, dur){
-    var ctx = music.ctx;
-    var o = ctx.createOscillator();
-    var g = ctx.createGain();
-    var f = ctx.createBiquadFilter();
-    o.type = 'triangle';
-    o.frequency.value = noteFreq(semi);
-    f.type = 'lowpass';
-    f.frequency.value = 1900;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(f); f.connect(g); g.connect(music.master);
-    o.start(t);
-    o.stop(t + dur + 0.06);
-  }
-
-  function pad(t, semis){
-    var ctx = music.ctx;
-    semis.forEach(function(s, k){
-      var o = ctx.createOscillator();
-      var g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.value = noteFreq(s - 12);
-      o.detune.value = k * 5;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.07, t + 1.4);
-      g.gain.linearRampToValueAtTime(0.0001, t + 3.4);
-      o.connect(g); g.connect(music.master);
-      o.start(t);
-      o.stop(t + 3.5);
-    });
-  }
-
-  function musicStep(){
-    if (!music.playing || !music.ctx) return;
-    var ctx = music.ctx;
-    if (music.nextTime < ctx.currentTime - 1) music.nextTime = ctx.currentTime + 0.05;
-    while (music.nextTime < ctx.currentTime + 0.35){
-      var i = music.beat;
-      var t = music.nextTime;
-      if (i % 8 === 0) pad(t, [0, 7, 12]);
-      if (i % 4 === 2) pluck(t, SCALE[(i * 3) % SCALE.length], 0.17, 0.6);
-      else if (i % 2 === 0) pluck(t, SCALE[(i * 5 + 2) % SCALE.length] + 12, 0.1, 0.45);
-      music.nextTime += 0.42;
-      music.beat++;
-    }
-    music.elapsed = Math.min(music.duration, music.beat * 0.42);
-    if (music.elapsed >= music.duration){
-      music.beat = 0;
-      music.nextTime = ctx.currentTime + 0.06;
-    }
-  }
+  var bgm = document.getElementById('bgm-player');
+  var music = { playing: false, failed: false, srcSet: false };
 
   function fmtTime(sec){
     var s = Math.max(0, Math.floor(sec));
     return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+
+  function plSetError(msg){
+    music.failed = true;
+    document.body.classList.add('pl-error');
+    var sub = document.getElementById('plSub');
+    if (sub) sub.textContent = msg || '音频加载失败';
+    toast('音频加载失败，可能是外链失效');
   }
 
   function updatePlayBtn(){
@@ -2988,8 +2975,10 @@
   function updateProgress(){
     var fill = document.getElementById('plFill');
     var time = document.getElementById('plTime');
-    if (fill) fill.style.width = (Math.min(1, music.elapsed / music.duration) * 100).toFixed(2) + '%';
-    if (time) time.textContent = fmtTime(music.elapsed) + ' / ' + fmtTime(music.duration);
+    var d = bgm ? bgm.duration : 0;
+    var c = bgm ? bgm.currentTime : 0;
+    if (fill && d) fill.style.width = (Math.min(1, c / d) * 100).toFixed(2) + '%';
+    if (time) time.textContent = fmtTime(c) + (d ? ' / ' + fmtTime(d) : '');
   }
 
   function showPlayer(){
@@ -2999,33 +2988,32 @@
     document.body.classList.add('player-on');
   }
 
-  function playMusic(){
-    var ctx = audioCtx();
-    showPlayer();
-    if (!ctx){
-      toast('当前浏览器不支持 Web Audio，先放一首心里的歌');
-      return;
-    }
-    if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
-    music.playing = true;
-    music.nextTime = ctx.currentTime + 0.08;
-    music.master.gain.cancelScheduledValues(ctx.currentTime);
-    music.master.gain.setValueAtTime(Math.max(music.master.gain.value, 0.0001), ctx.currentTime);
-    music.master.gain.linearRampToValueAtTime(0.24, ctx.currentTime + 1.1);
-    document.body.classList.add('music-on');
+  function plSyncState(){
+    document.body.classList.toggle('music-on', music.playing);
     updatePlayBtn();
+    updateProgress();
+  }
+
+  function playMusic(){
+    showPlayer();
+    if (music.failed) return; /* 外链失效时不卡死，只提示 */
+    if (!bgm) return;
+    /* 首次播放才设置 src（浏览器自动播放策略：必须由用户点击触发） */
+    if (!music.srcSet){
+      bgm.src = BGM_SRC;
+      music.srcSet = true;
+    }
+    var p = bgm.play();
+    if (p && p.catch){
+      p.catch(function(){
+        plSetError('浏览器拦截了自动播放，请再点一次');
+      });
+    }
   }
 
   function pauseMusic(){
-    music.playing = false;
-    if (music.ctx && music.master){
-      var t = music.ctx.currentTime;
-      music.master.gain.cancelScheduledValues(t);
-      music.master.gain.setValueAtTime(Math.max(music.master.gain.value, 0.0001), t);
-      music.master.gain.linearRampToValueAtTime(0.0001, t + 0.22);
-    }
-    document.body.classList.remove('music-on');
-    updatePlayBtn();
+    if (!bgm) return;
+    bgm.pause(); /* 暂停但保留 currentTime，再次点击从暂停处续播 */
   }
 
   function toggleMusic(){
@@ -3035,28 +3023,51 @@
   }
 
   (function bindPlayer(){
-    if (!playerEl) return;
-    document.getElementById('plToggle').addEventListener('click', toggleMusic);
-    document.getElementById('plClose').addEventListener('click', function(){
+    if (playerEl){
+      document.getElementById('plNetease').setAttribute('href', NETEASE_URL);
+    }
+    if (!bgm) return;
+
+    bgm.volume = 0.85;
+
+    /* 音频事件：状态同步 / 进度 / 失败兜底 */
+    bgm.addEventListener('play', function(){
+      music.playing = true;
+      plSyncState();
+    });
+    bgm.addEventListener('pause', function(){
+      music.playing = false;
+      plSyncState();
+    });
+    bgm.addEventListener('timeupdate', updateProgress);
+    bgm.addEventListener('loadedmetadata', updateProgress);
+    bgm.addEventListener('error', function(){
+      /* 外链失效：不卡页面，播放条显示提示 */
+      plSetError('音频加载失败');
+    });
+
+    var toggleBtn = document.getElementById('plToggle');
+    if (toggleBtn) toggleBtn.addEventListener('click', toggleMusic);
+
+    var closeBtn = document.getElementById('plClose');
+    if (closeBtn) closeBtn.addEventListener('click', function(){
       pauseMusic();
+      if (!playerEl) return;
       playerEl.classList.remove('show');
       playerEl.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('player-on');
     });
-    document.getElementById('plBar').addEventListener('click', function(e){
+
+    var bar = document.getElementById('plBar');
+    if (bar) bar.addEventListener('click', function(e){
+      if (!bgm || !bgm.duration) return;
       var r = this.getBoundingClientRect();
       var ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(r.width, 1)));
-      music.elapsed = ratio * music.duration;
-      music.beat = Math.floor(music.elapsed / 0.42);
-      if (music.ctx) music.nextTime = music.ctx.currentTime + 0.06;
+      bgm.currentTime = ratio * bgm.duration;
       updateProgress();
     });
+
     updatePlayBtn();
-    updateProgress();
-    music.timer = window.setInterval(function(){
-      musicStep();
-      updateProgress();
-    }, 120);
   })();
 
   /* ==========================================================
@@ -3267,7 +3278,7 @@
         case 'profile': openPanel('profile'); return;
         case 'lamp': setLamp(!lampOn); return;
         case 'blinds': toggleBlinds(); return;
-        case 'photo': renderPhotoUI(); openPanel('photo'); return;
+        case 'photo': cycleFramePhoto(); return; /* 点击相框 = 循环切换照片 */
         case 'music': toggleMusic(); return;
         case 'cat': cycleCatMood(); return;
         default: break;
@@ -3324,6 +3335,12 @@
 
     /* 小猫 */
     updateCat(dt, t);
+
+    /* 相框淡入淡出：frameFade 0→1，约 300ms */
+    if (frameFade < frameFadeTarget){
+      frameFade = Math.min(frameFadeTarget, frameFade + dt * 3.3); /* ≈300ms 到 1 */
+      paintFrame();
+    }
 
     for (var i = 0; i < interactives.length; i++){
       var g = interactives[i];
